@@ -1,5 +1,7 @@
 // Просте сховище в localStorage. Структуру тримаємо плоскою, щоб її легко було
 // перенести на сервер (REST/Firebase/Supabase) без зміни решти коду.
+import { newQuestion, normalizeQuestion } from './grading.js';
+
 const KEY = 'gradesheet.v1';
 
 const empty = () => ({ tests: [], students: [], results: [] });
@@ -8,8 +10,24 @@ let db = load();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...empty(), ...JSON.parse(raw) } : empty();
+    return raw ? migrate({ ...empty(), ...JSON.parse(raw) }) : empty();
   } catch { return empty(); }
+}
+
+// Перші версії зберігали лише numQuestions/numOptions/key та answers — переводимо в новий формат.
+function migrate(data) {
+  for (const t of data.tests) {
+    if (!t.questions) {
+      t.questions = (t.key || []).map((k) => normalizeQuestion({ type: k.length > 1 ? 'multi' : 'single', options: t.numOptions, key: k, points: 1, scoring: 'all' }));
+      delete t.key; delete t.numQuestions; delete t.numOptions;
+    }
+    t.letters ||= 'latin';
+  }
+  for (const r of data.results) {
+    if (!r.marks && r.answers) { r.marks = r.answers.map((a) => [a]); delete r.answers; }
+    r.overrides ||= {};
+  }
+  return data;
 }
 
 export function save() {
@@ -33,18 +51,19 @@ export const resultsFor = (testId) => db.results.filter((r) => r.testId === test
 export const studentById = (sid) => db.students.find((s) => s.sid === sid);
 
 export function createTest(data) {
+  const count = clamp(+data.numQuestions || 20, 0, 100);
+  const options = clamp(+data.numOptions || 4, 2, 6);
+  const type = data.type || 'single';
   const t = {
     id: uid(),
     name: data.name || 'Новий тест',
     subject: data.subject || '',
     code: data.code || '',
-    numQuestions: clamp(+data.numQuestions || 20, 1, 100),
-    numOptions: clamp(+data.numOptions || 4, 2, 6),
     idDigits: clamp(data.idDigits === undefined ? 6 : +data.idDigits, 0, 8),
-    key: [],
+    letters: data.letters === 'cyr' ? 'cyr' : 'latin',
+    questions: Array.from({ length: count }, () => newQuestion(type, { options })),
     createdAt: new Date().toISOString(),
   };
-  t.key = Array.from({ length: t.numQuestions }, () => []);
   db.tests.unshift(t);
   save();
   return t;
@@ -54,10 +73,9 @@ export function updateTest(id, patch) {
   const t = getTest(id);
   if (!t) return;
   Object.assign(t, patch);
-  t.numQuestions = clamp(t.numQuestions, 1, 100);
-  t.numOptions = clamp(t.numOptions, 2, 6);
   t.idDigits = clamp(t.idDigits, 0, 8);
-  t.key = Array.from({ length: t.numQuestions }, (_, i) => (t.key[i] || []).filter((o) => o < t.numOptions));
+  t.letters = t.letters === 'cyr' ? 'cyr' : 'latin';
+  t.questions = (t.questions || []).map(normalizeQuestion);
   save();
   return t;
 }
@@ -76,7 +94,7 @@ export function addResult(testId, data) {
     db.results = db.results.filter((r) => !(r.testId === testId && r.studentId === data.studentId));
     replaced = db.results.length !== before;
   }
-  const r = { id: uid(), testId, scannedAt: new Date().toISOString(), ...data };
+  const r = { id: uid(), testId, scannedAt: new Date().toISOString(), overrides: {}, ...data };
   db.results.push(r);
   if (!save()) {
     // Якщо місця бракує — зберігаємо без мініатюри.
@@ -115,7 +133,7 @@ export function exportJSON() { return JSON.stringify(db, null, 1); }
 export function importJSON(text) {
   const data = JSON.parse(text);
   if (!Array.isArray(data.tests)) throw new Error('Невірний формат файлу');
-  db = { ...empty(), ...data };
+  db = migrate({ ...empty(), ...data });
   save();
 }
 

@@ -1,10 +1,10 @@
-import { PAGE, FID_SIZE, FIDUCIALS, ORIENT_BAR, BUBBLE_R, OPTION_LETTERS, layoutFor } from './layout.js';
+import { PAGE, FID_SIZE, FIDUCIALS, ORIENT_BAR, BUBBLE_R, ANSWERS_HEADER_Y, layoutFor } from './layout.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
  * Повертає SVG-розмітку бланка відповідей.
- * opts.fill: { id: '123456', answers: [[0],[2],...] } — заповнити бульбашки (для перегляду ключа або тестів).
+ * opts.fill: { id: '123456', marks: [[[0]], [[2],[1]], ...] } — заповнити кружечки (бланк-ключ, тести).
  */
 export function renderSheetSVG(test, opts = {}) {
   const L = layoutFor(test);
@@ -30,6 +30,7 @@ export function renderSheetSVG(test, opts = {}) {
   out.push(`<text x="84" y="98" font-size="2.6" fill="#666">Заповнюйте кружечки повністю темною ручкою або олівцем.</text>`);
   out.push(`<text x="84" y="102" font-size="2.6" fill="#666">Не робіть позначок поза кружечками та біля чорних квадратів.</text>`);
   out.push(`<g transform="translate(84,104.5)">${exampleMarks()}</g>`);
+  if (test.questions.some((q) => q.type === 'multi')) out.push(`<text x="84" y="111" font-size="2.6" fill="#666">* — у питанні може бути кілька правильних відповідей.</text>`);
 
   // ID учня
   if (test.idDigits > 0) {
@@ -46,14 +47,22 @@ export function renderSheetSVG(test, opts = {}) {
 
   // Відповіді
   const A = L.answers;
-  out.push(`<text x="18" y="${A.headerY}" font-size="3.4" font-weight="bold">Відповіді</text>`);
-  for (const q of A.questions) {
-    out.push(`<text x="${q.label.x}" y="${q.label.y + 1.2}" font-size="3.2" font-weight="bold" text-anchor="end">${q.q + 1}</text>`);
-    const marked = fill.answers?.[q.q] || [];
-    q.bubbles.forEach((b, o) => out.push(bubble(b.x, b.y, OPTION_LETTERS[o], marked.includes(o))));
+  out.push(`<text x="18" y="${ANSWERS_HEADER_Y}" font-size="3.4" font-weight="bold">Відповіді</text>`);
+  for (const b of A.blocks) {
+    const marks = fill.marks?.[b.index] || [];
+    if (b.label) out.push(`<text x="${b.label.x}" y="${b.label.y + 1.2}" font-size="3.2" font-weight="bold" text-anchor="end">${b.index + 1}</text>`);
+    if (b.type === 'multi') out.push(`<text x="${b.label.x + 0.3}" y="${b.label.y - 0.4}" font-size="2.6" font-weight="bold">*</text>`);
+    if (b.title) {
+      out.push(`<text x="${b.title.x}" y="${b.title.y}" font-size="3.2" font-weight="bold" text-anchor="end">${b.index + 1}</text>`);
+      out.push(`<text x="${b.title.x + 2}" y="${b.title.y}" font-size="2.4" fill="#555">${esc(b.title.text)}</text>`);
+    }
+    for (const r of b.rowLabels) out.push(`<text x="${r.x}" y="${r.y + 1}" font-size="2.8" fill="#333" text-anchor="end">${r.text}</text>`);
+    for (const bx of b.boxes) out.push(`<rect x="${bx.x + 0.3}" y="${bx.y}" width="${bx.w - 0.6}" height="${bx.h}" fill="none" stroke="#555" stroke-width="0.25"/>`);
+    b.groups.forEach((g, gi) => g.forEach((bb, o) => out.push(bubble(bb.x, bb.y, bb.label, (marks[gi] || []).includes(o)))));
   }
 
-  out.push(`<text x="22" y="292" font-size="2.4" fill="#888">GradeSheet · ${esc(test.numQuestions)} питань · ${esc(test.code || '')}</text>`);
+  const nq = test.questions.length;
+  out.push(`<text x="22" y="292" font-size="2.4" fill="#888">GradeSheet · ${nq} питань · ${esc(test.code || '')}</text>`);
   out.push('</svg>');
   return out.join('');
 }

@@ -2,6 +2,7 @@
 // Алгоритм: адаптивна бінаризація → пошук 4 кутових квадратів → гомографія
 // (аркуш у мм → пікселі фото) → вимірювання затемнення кожного кружечка.
 import { FIDUCIALS, ORIENT_BAR, BUBBLE_R, layoutFor } from './layout.js';
+import { gradeSheet, keyToMarks } from './grading.js';
 
 const MARK_T = 0.35;      // мінімальне затемнення, щоб вважати кружечок заповненим
 const MARK_REL = 0.6;     // інші позначки в рядку мусять бути ≥ 60% від найтемнішої
@@ -64,10 +65,10 @@ export function scanSheet(source, test, opts = {}) {
     id += m.length === 1 ? String(m[0]) : '?';
     return ds;
   });
-  const answerDark = L.answers.questions.map((q) => q.bubbles.map((b) => darkness(b.x, b.y)));
-  const answers = answerDark.map(pickMarks);
+  // marks[q][група] = індекси зафарбованих кружечків
+  const marks = L.answers.blocks.map((b) => b.groups.map((g) => pickMarks(g.map((bb) => darkness(bb.x, bb.y)))));
 
-  return { ok: true, id, answers, idDark, answerDark, H, corners: best.corners, canvas, width: w, height: h };
+  return { ok: true, id, marks, idDark, H, corners: best.corners, canvas, width: w, height: h };
 }
 
 function pickMarks(ds) {
@@ -251,24 +252,13 @@ function ringBright(img, H, x, y, r) {
   return v[Math.floor(v.length * 0.75)];
 }
 
-// ---------- оцінювання та візуалізація ----------
+// ---------- візуалізація ----------
 
-export function gradeAnswers(test, answers) {
-  const perQ = test.key.map((k, i) => {
-    const a = answers[i] || [];
-    if (!k || !k.length) return null; // питання без ключа не рахується
-    return a.length === k.length && k.every((x) => a.includes(x));
-  });
-  const counted = perQ.filter((x) => x !== null);
-  const correct = counted.filter(Boolean).length;
-  const max = counted.length;
-  return { correct, max, pct: max ? (correct / max) * 100 : 0, perQ };
-}
-
-export function drawOverlay(result, test) {
+export function drawOverlay(result, test, overrides) {
   const { canvas, H } = result;
   const ctx = canvas.getContext('2d');
   const L = layoutFor(test);
+  const grade = gradeSheet(test, result.marks, overrides);
   const r = (x, y) => {
     const [u0] = project(H, x, y), [u1] = project(H, x + BUBBLE_R, y);
     return Math.abs(u1 - u0) || 4;
@@ -285,15 +275,24 @@ export function drawOverlay(result, test) {
     ctx.strokeStyle = color; ctx.stroke();
     if (fillAlpha) { ctx.globalAlpha = fillAlpha; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1; }
   };
-  L.id.forEach((col, c) => col.forEach((b) => { if (result.id[c] === String(b.digit)) circle(b.x, b.y, '#2563eb', 0.25); }));
-  L.answers.questions.forEach((q, i) => {
-    const key = test.key[i] || [];
-    const marked = result.answers[i] || [];
-    q.bubbles.forEach((b, o) => {
-      const isKey = key.includes(o), isMarked = marked.includes(o);
-      if (isMarked && isKey) circle(b.x, b.y, '#16a34a', 0.3);
-      else if (isMarked) circle(b.x, b.y, '#dc2626', 0.3);
-      else if (isKey) circle(b.x, b.y, '#16a34a', 0);
-    });
+  const GREEN = '#16a34a', RED = '#dc2626', BLUE = '#2563eb';
+  L.id.forEach((col, c) => col.forEach((b) => { if (result.id[c] === String(b.digit)) circle(b.x, b.y, BLUE, 0.25); }));
+  L.answers.blocks.forEach((blk) => {
+    const q = test.questions[blk.index];
+    const st = grade.perQ[blk.index].status;
+    const marks = result.marks[blk.index] || [];
+    // Для числових відповідей учень може писати з будь-якої клітинки, тож підсвічуємо лише загальний результат.
+    const expected = q.type === 'numeric' || q.type === 'manual' ? null : keyToMarks(q);
+    blk.groups.forEach((g, gi) => g.forEach((b, o) => {
+      const isMarked = (marks[gi] || []).includes(o);
+      if (!expected) {
+        if (isMarked) circle(b.x, b.y, q.type === 'manual' ? BLUE : st === 'correct' ? GREEN : RED, 0.3);
+        return;
+      }
+      const isKey = (expected[gi] || []).includes(o);
+      if (isMarked && isKey) circle(b.x, b.y, GREEN, 0.3);
+      else if (isMarked) circle(b.x, b.y, RED, 0.3);
+      else if (isKey) circle(b.x, b.y, GREEN, 0);
+    }));
   });
 }

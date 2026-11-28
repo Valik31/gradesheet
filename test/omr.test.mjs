@@ -21,10 +21,27 @@ const scenes = [
   { name: 'дрібно в кадрі', t: 'rotate(5deg) scale(0.5)' },
 ];
 
+const Q = (type, extra = {}) => ({ type, options: 4, points: 1, key: [], ...extra });
 const tests = [
-  { name: 'Тест 20×4', numQuestions: 20, numOptions: 4, idDigits: 6 },
-  { name: 'Тест 50×5', numQuestions: 50, numOptions: 5, idDigits: 6 },
-  { name: 'Тест 100×5', numQuestions: 100, numOptions: 5, idDigits: 8 },
+  { name: 'Тест 20×4', letters: 'latin', idDigits: 6, questions: Array.from({ length: 20 }, () => Q('single')) },
+  { name: 'Тест 100×5', letters: 'latin', idDigits: 8, questions: Array.from({ length: 100 }, () => Q('single', { options: 5 })) },
+  {
+    name: 'Змішаний (НМТ)', letters: 'cyr', idDigits: 6,
+    questions: [
+      ...Array.from({ length: 12 }, () => Q('single', { options: 5 })),
+      ...Array.from({ length: 4 }, () => Q('truefalse', { options: 2 })),
+      Q('multi', { options: 6, scoring: 'partial' }),
+      Q('multi', { options: 6, scoring: 'all' }),
+      Q('match', { rows: 4, options: 5 }),
+      Q('match', { rows: 3, options: 4 }),
+      Q('match', { rows: 4, options: 5 }),
+      Q('numeric', { digits: 4, negative: true, decimal: true, key: '' }),
+      Q('numeric', { digits: 5, negative: false, decimal: true, key: '' }),
+      Q('numeric', { digits: 3, negative: false, decimal: false, key: '' }),
+      Q('manual', { max: 5 }),
+      Q('manual', { max: 11 }),
+    ],
+  },
 ];
 
 const browser = await chromium.launch();
@@ -34,19 +51,23 @@ let pass = 0, fail = 0;
 
 for (const T of tests) {
   for (const sc of scenes) {
-    // Випадкові відповіді: інколи пропуск, інколи подвійна позначка.
-    const answers = Array.from({ length: T.numQuestions }, () => {
+    // Випадкові позначки для кожної групи кружечків: інколи пропуск, інколи подвійна позначка.
+    const groupSizes = await page.evaluate(async (T) => {
+      const { layoutFor } = await import('/js/layout.js');
+      return layoutFor(T).answers.blocks.map((b) => b.groups.map((g) => g.length));
+    }, T);
+    const marks = groupSizes.map((sizes, qi) => sizes.map((n) => {
       const r = rnd();
-      if (r < 0.06) return [];
-      const a = Math.floor(rnd() * T.numOptions);
-      if (r > 0.95) { const b = (a + 1) % T.numOptions; return [a, b].sort(); }
+      if (r < 0.08) return [];
+      const a = Math.floor(rnd() * n);
+      if (r > 0.95 || (T.questions[qi].type === 'multi' && r > 0.5)) { const b = (a + 1 + Math.floor(rnd() * (n - 1))) % n; return [a, b].sort((x, y) => x - y); }
       return [a];
-    });
+    }));
     const id = Array.from({ length: T.idDigits }, () => Math.floor(rnd() * 10)).join('');
     await page.setViewportSize({ width: sc.w || 1000, height: sc.h || 1400 });
-    await page.evaluate(async ({ T, answers, id, sc }) => {
+    await page.evaluate(async ({ T, marks, id, sc }) => {
       const { renderSheetSVG } = await import('/js/sheet.js');
-      let svg = renderSheetSVG({ ...T, key: [] }, { fill: { id, answers } });
+      let svg = renderSheetSVG(T, { fill: { id, marks } });
       if (sc.pencil) svg = svg.replaceAll('fill="#111" stroke="#111"', 'fill="#6b6b6b" stroke="#6b6b6b"');
       document.body.innerHTML = '';
       document.body.style.cssText = 'margin:0;background:#5b4a3a;overflow:hidden;display:flex;align-items:center;justify-content:center;height:100vh';
@@ -60,18 +81,18 @@ for (const T of tests) {
         document.body.append(d);
       }
       await img.decode();
-    }, { T, answers, id, sc });
+    }, { T, marks, id, sc });
     const png = (await page.screenshot({ type: 'jpeg', quality: 80 })).toString('base64');
     const res = await page.evaluate(async ({ png, T }) => {
       const { scanSheet } = await import('/js/omr.js');
       const img = new Image(); img.src = 'data:image/jpeg;base64,' + png; await img.decode();
-      const r = scanSheet(img, { ...T, key: [] });
-      return r.ok ? { ok: true, id: r.id, answers: r.answers } : { ok: false, error: r.error };
+      const r = scanSheet(img, T);
+      return r.ok ? { ok: true, id: r.id, marks: r.marks } : { ok: false, error: r.error };
     }, { png, T });
 
     const label = `${T.name} · ${sc.name}`;
     if (!res.ok) { fail++; console.log(`✗ ${label}: ${res.error}`); continue; }
-    const wrong = answers.map((a, i) => (JSON.stringify(a) === JSON.stringify(res.answers[i]) ? null : `${i + 1}: ${a}≠${res.answers[i]}`)).filter(Boolean);
+    const wrong = marks.map((a, i) => (JSON.stringify(a) === JSON.stringify(res.marks[i]) ? null : `${i + 1}: ${JSON.stringify(a)}≠${JSON.stringify(res.marks[i])}`)).filter(Boolean);
     const idOk = res.id === id;
     if (idOk && !wrong.length) { pass++; console.log(`✓ ${label}`); }
     else { fail++; console.log(`✗ ${label}: id ${res.id} vs ${id}; помилки: ${wrong.slice(0, 6).join(', ')}${wrong.length > 6 ? '…' : ''}`); }

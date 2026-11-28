@@ -102,3 +102,26 @@ dialog img { display: block; max-width: 100%; max-height: 85vh; }
   #print-area svg { width: 210mm; height: 297mm; display: block; page-break-after: always; break-after: page; }
 }
 @media print { #print-area svg:last-child { page-break-after: auto; break-after: auto; } }
+
+/* Редактор питань */
+.q-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.q-row { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.q-row.missing { border-left: 3px solid var(--warn); }
+.q-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.q-head label { display: inline-flex; align-items: center; gap: 4px; }
+.q-head input, .q-head select { padding: 4px 6px; font-size: 13px; }
+.q-head .qn { font-weight: 700; color: var(--text); min-width: 26px; font-size: 15px; }
+.q-key { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 36px; }
+.q-actions { display: inline-flex; gap: 2px; }
+.q-actions button { padding: 3px 8px; font-size: 13px; }
+.q-actions button:disabled { opacity: .35; cursor: default; }
+.match-key { display: flex; flex-direction: column; gap: 4px; }
+.add-bar { gap: 8px; }
+.answers-strip .p { background: #fef3c7; color: #92400e; }
+.answers-strip .b { background: #f1f2f5; color: #9aa0ab; }
+.answers-strip .r { background: #ede9fe; color: #5b21b6; }
+details.overrides { margin-top: 10px; }
+details.overrides summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+@media (max-width: 600px) { .q-key { padding-left: 0; } }
+.q-key-inline { display: inline-flex; gap: 4px; margin-right: 6px; }
+.q-list { gap: 6px; }
